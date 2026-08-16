@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>EduScraper — Topic-to-PDF Compiler</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <h1>EduScraper</h1>
+      <p class="tagline">Recursive DFS crawler &rarr; SQLite &rarr; non-LLM TextRank analysis &rarr; a single, neatly styled PDF.</p>
+    </header>
+
+    {% if error %}
+    <div class="error-msg" style="margin-bottom:16px;">{{ error }}</div>
+    {% endif %}
+
+    <form class="card" method="POST" action="{{ url_for('start') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>
+        Topic / module name
+        <input type="text" name="topic" placeholder="e.g. Python asyncio, Rust ownership, React Hooks" required>
+      </label>
+
+      <label>
+        Seed URL <span class="hint">(a docs page, language reference, or tutorial index — the crawl starts here)</span>
+        <input type="url" name="seed_url" placeholder="https://docs.python.org/3/library/asyncio.html" required>
+      </label>
+
+      <div class="row">
+        <label>
+          Max crawl depth
+          <select name="max_depth">
+            <option value="1">1 (seed page only + its direct links)</option>
+            <option value="2" selected>2 (recommended)</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+
+        <label>
+          Max pages
+          <select name="max_pages">
+            <option value="15">15</option>
+            <option value="25" selected>25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="checkbox">
+        <input type="checkbox" name="same_domain" checked>
+        Stay on the same domain as the seed URL (recommended — prevents the DFS wandering off-topic)
+      </label>
+
+      <button type="submit">Start crawl &amp; build PDF</button>
+    </form>
+
+    <section class="how-it-works">
+      <h2>How this works</h2>
+      <ol>
+        <li><strong>Recursive DFS crawl:</strong> starts at the seed URL and follows same-domain links depth-first (explicit stack, robots.txt-aware, politeness delay), extracting headings, paragraphs, list items and code blocks in original document order.</li>
+        <li><strong>Storage:</strong> every page, text block, code block and link is written to a local SQLite database (<code>scrape_data.db</code>) for full traceability.</li>
+        <li><strong>Analysis (non-LLM):</strong> TF-IDF + TextRank (graph/PageRank over sentence similarity) ranks the most representative sentences per page for a "Key Points" box; near-duplicate content is dropped by Jaccard similarity. No generative model touches the text.</li>
+        <li><strong>PDF assembly:</strong> ReportLab builds a cover page, clickable table of contents, per-page sections with the full original text and Pygments-highlighted code, and an appendix with a keyword index and sitemap.</li>
+      </ol>
+      <p class="hint">Every seed URL is validated before crawling (blocked schemes, private/loopback/link-local IPs, and open-redirect chains are all rejected). You can cancel a running crawl at any time and delete a job's data permanently once it's finished. Job links are private, unguessable tokens — only you can view or manage a job you started.</p>
+    </section>
+  </div>
+</body>
+</html>

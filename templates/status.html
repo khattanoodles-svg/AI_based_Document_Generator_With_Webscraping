@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Building: {{ job.topic }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <h1>{{ job.topic }}</h1>
+      <p class="tagline">Job #{{ job.id }} — seed: <code>{{ job.seed_url }}</code></p>
+      <p class="tagline hint">This link is private — keep it to yourself to manage this job later.</p>
+    </header>
+
+    <div class="card" id="status-card">
+      <div class="stage-label" id="stage-label">Starting…</div>
+      <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+
+      <div class="stats-grid" id="stats-grid">
+        <div><span id="stat-pages">0</span><label>pages scraped</label></div>
+        <div><span id="stat-code">0</span><label>code blocks</label></div>
+        <div><span id="stat-text">0</span><label>text segments</label></div>
+      </div>
+
+      <p class="current-url" id="current-url"></p>
+      <p class="error-msg" id="error-msg" style="display:none;"></p>
+
+      <div class="button-row">
+        <button type="button" id="cancel-btn" class="button secondary" style="display:none;">Cancel crawl</button>
+        <div id="download-area" style="display:none;">
+          <a class="button" id="download-link" href="#">Download compiled PDF</a>
+        </div>
+        <button type="button" id="delete-btn" class="button danger" style="display:none;">Delete this job's data</button>
+      </div>
+    </div>
+
+    <a class="back-link" href="{{ url_for('index') }}">&larr; start another crawl</a>
+  </div>
+
+<script>
+const jobId = {{ job.id }};
+const token = "{{ token }}";
+const stageNames = {
+  queued: "Queued…",
+  crawling: "Crawling (recursive DFS)…",
+  cancelling: "Cancelling…",
+  analysing: "Analysing content (TF-IDF / TextRank, non-LLM)…",
+  building_pdf: "Assembling styled PDF…",
+  done: "Done!",
+  cancelled: "Cancelled — partial PDF available below",
+  error: "Something went wrong"
+};
+const TERMINAL = new Set(["done", "cancelled", "error"]);
+
+async function poll() {
+  const res = await fetch(`/api/status/${jobId}/${token}`);
+  if (res.status === 404) {
+    document.getElementById("stage-label").textContent = "This job no longer exists (it may have been deleted).";
+    return;
+  }
+  const data = await res.json();
+  const job = data.job, live = data.live, stats = data.stats;
+
+  document.getElementById("stage-label").textContent = stageNames[job.status] || job.status;
+  document.getElementById("stat-pages").textContent = stats.pages;
+  document.getElementById("stat-code").textContent = stats.code_blocks;
+  document.getElementById("stat-text").textContent = stats.text_blocks;
+
+  const pct = Math.min(100, Math.round((stats.pages / job.max_pages) * 100));
+  const fill = document.getElementById("progress-fill");
+  if (job.status === "done" || job.status === "cancelled") {
+    fill.style.width = "100%";
+  } else if (job.status === "error") {
+    fill.style.background = "#c0392b";
+  } else {
+    fill.style.width = pct + "%";
+  }
+
+  const urlEl = document.getElementById("current-url");
+  urlEl.textContent = live.current_url ? `Currently fetching: ${live.current_url}` : "";
+
+  const cancelBtn = document.getElementById("cancel-btn");
+  const deleteBtn = document.getElementById("delete-btn");
+
+  if (!TERMINAL.has(job.status)) {
+    cancelBtn.style.display = "inline-block";
+    deleteBtn.style.display = "none";
+  } else {
+    cancelBtn.style.display = "none";
+    deleteBtn.style.display = "inline-block";
+  }
+
+  if (job.status === "error") {
+    document.getElementById("error-msg").style.display = "block";
+    document.getElementById("error-msg").textContent = job.error_message || live.error || "Unknown error";
+  }
+
+  if (job.pdf_path || job.status === "done" || job.status === "cancelled") {
+    if (job.pdf_path) {
+      document.getElementById("download-area").style.display = "block";
+      document.getElementById("download-link").href = `/download/${jobId}/${token}`;
+    }
+  }
+
+  if (!TERMINAL.has(job.status)) {
+    setTimeout(poll, 1500);
+  }
+}
+
+document.getElementById("cancel-btn").addEventListener("click", async () => {
+  if (!confirm("Stop this crawl? A PDF will still be built from whatever was scraped so far.")) return;
+  const btn = document.getElementById("cancel-btn");
+  btn.disabled = true;
+  btn.textContent = "Cancelling…";
+  await fetch(`/abort/${jobId}/${token}`, { method: "POST" });
+});
+
+document.getElementById("delete-btn").addEventListener("click", async () => {
+  if (!confirm("Permanently delete this job's scraped data and PDF? This cannot be undone.")) return;
+  const btn = document.getElementById("delete-btn");
+  btn.disabled = true;
+  btn.textContent = "Deleting…";
+  const res = await fetch(`/delete/${jobId}/${token}`, { method: "POST" });
+  const data = await res.json();
+  if (data.ok) {
+    window.location.href = "{{ url_for('index') }}";
+  } else {
+    alert(data.message || "Could not delete this job.");
+    btn.disabled = false;
+    btn.textContent = "Delete this job's data";
+  }
+});
+
+poll();
+</script>
+</body>
+</html>

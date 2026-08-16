@@ -1,0 +1,6 @@
+Flask>=3.0
+requests>=2.31
+beautifulsoup4>=4.12
+reportlab>=4.0
+networkx>=3.0
+Pygments>=2.16
